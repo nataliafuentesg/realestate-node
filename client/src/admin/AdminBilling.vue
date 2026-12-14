@@ -276,7 +276,7 @@ onMounted(loadClients)
 
     <!-- Modal de crear/editar -->
     <div v-if="showForm" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" @click.self="closeForm">
-      <div class="w-full max-w-lg rounded-xl border border-mp-border/10 bg-mp-surface p-6">
+      <div class="max-h-full w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl border border-mp-border/10 bg-mp-surface p-6">
         <h2 class="font-[family-name:var(--font-mp-heading)] text-lg font-medium text-mp-fg">{{ formTitle }}</h2>
 
         <form @submit.prevent="submitForm" class="mt-5 space-y-4">
