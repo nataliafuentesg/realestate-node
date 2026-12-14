@@ -22,6 +22,7 @@ const emptyForm = () => ({
   concept: '',
   billingDaysOfMonth: '',
   checkInDaysAfterDue: 3,
+  pendingCycles: 0,
   active: true,
 })
 
@@ -69,6 +70,7 @@ function openEditForm(client) {
     concept: client.concept,
     billingDaysOfMonth: (client.billingDaysOfMonth || []).join(', '),
     checkInDaysAfterDue: client.checkInDaysAfterDue,
+    pendingCycles: client.pendingCycles || 0,
     active: client.active,
   }
   saveError.value = ''
@@ -102,6 +104,9 @@ async function submitForm() {
     }
 
     const payload = { ...form.value, billingDaysOfMonth: days }
+    // Solo se manda si lo cambiaste, para no pisar un cobro que se sumó mientras editabas.
+    const before = editingId.value ? clients.value.find((c) => c.id === editingId.value)?.pendingCycles || 0 : 0
+    if (payload.pendingCycles === before || payload.pendingCycles === '') delete payload.pendingCycles
 
     if (editingId.value) {
       await api.put(`/billing/clients/${editingId.value}`, payload)
@@ -237,7 +242,7 @@ onMounted(loadClients)
               <template v-if="client.amountDue > 0">
                 <span class="text-amber-400">{{ formatAmount(client.amountDue, client.currency) }} {{ client.currency }}</span>
                 <span class="block text-xs text-mp-muted/60">
-                  {{ client.pendingCycles === 1 ? '1 pago' : `${client.pendingCycles} pagos` }} · desde el {{ formatDate(client.lastReminderSentDate) }}
+                  {{ client.pendingCycles === 1 ? '1 pago' : `${client.pendingCycles} pagos` }} · último corte {{ formatDate(client.lastReminderSentDate) }}
                 </span>
               </template>
               <span v-else class="text-xs text-green-400">Al día</span>
@@ -385,6 +390,19 @@ onMounted(loadClients)
               type="number"
               min="1"
               required
+              class="w-full rounded-lg border border-mp-border/15 bg-mp-bg px-3 py-2 text-sm text-mp-fg focus:border-mp-primary focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label class="mb-1 block text-xs tracking-widest text-mp-muted">
+              PAGOS ATRASADOS (cortes que ya pasaron sin pagar; 0 si está al día)
+            </label>
+            <input
+              v-model.number="form.pendingCycles"
+              type="number"
+              min="0"
+              max="36"
               class="w-full rounded-lg border border-mp-border/15 bg-mp-bg px-3 py-2 text-sm text-mp-fg focus:border-mp-primary focus:outline-none"
             />
           </div>
