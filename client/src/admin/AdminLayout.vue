@@ -20,6 +20,7 @@ import {
   BellDot,
   ChevronsLeft,
   ChevronsRight,
+  Wallet,
 } from '@lucide/vue'
 import { useAdminAuth } from './auth'
 import { useUnreadCounts, countUnread } from './useUnreadCounts'
@@ -111,6 +112,7 @@ const navGroups = computed(() => [
     items: [
       { to: '/admin/panel', label: 'Panel', icon: LayoutDashboard },
       { to: '/admin/crm', label: 'CRM', icon: Users },
+      { to: '/admin/cobros', label: 'Cobros', icon: Wallet },
     ],
   },
   {

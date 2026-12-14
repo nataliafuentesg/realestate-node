@@ -8,16 +8,8 @@ const error = ref('')
 const saving = ref(false)
 const saveError = ref('')
 const deletingId = ref(null)
-const copiedId = ref(null)
-
-function copyAuthorizeLink(client) {
-  const link = `${window.location.origin}/autorizar-pago/${client.id}`
-  navigator.clipboard.writeText(link)
-  copiedId.value = client.id
-  setTimeout(() => {
-    if (copiedId.value === client.id) copiedId.value = null
-  }, 2000)
-}
+const busyId = ref(null)
+const notice = ref('')
 
 const emptyForm = () => ({
   name: '',
@@ -25,6 +17,7 @@ const emptyForm = () => ({
   amount: null,
   currency: 'COP',
   paymentLink: '',
+  payerEmail: '',
   concept: '',
   billingDaysOfMonth: '',
   checkInDaysAfterDue: 3,
@@ -70,6 +63,7 @@ function openEditForm(client) {
     amount: client.amount,
     currency: client.currency,
     paymentLink: client.paymentLink,
+    payerEmail: client.payerEmail || '',
     concept: client.concept,
     billingDaysOfMonth: (client.billingDaysOfMonth || []).join(', '),
     checkInDaysAfterDue: client.checkInDaysAfterDue,
@@ -128,6 +122,53 @@ async function handleDelete(client) {
   }
 }
 
+function formatDate(value) {
+  if (!value) return '—'
+  return new Date(`${value}T00:00:00`).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+// Total vencido, separado por moneda (no se suman pesos con dólares).
+const totals = computed(() => {
+  const sums = {}
+  for (const c of clients.value) {
+    if (c.amountDue > 0) sums[c.currency] = (sums[c.currency] || 0) + c.amountDue
+  }
+  return Object.entries(sums).map(([currency, total]) => `${formatAmount(total, currency)} ${currency}`)
+})
+
+async function sendReminder(client) {
+  const due = client.amountDue > 0 ? client.amountDue : client.amount
+  const channels = client.payerEmail ? 'WhatsApp y correo' : 'WhatsApp (no tiene correo guardado)'
+  if (!confirm(`¿Enviar ahora a "${client.name}" el recordatorio por ${formatAmount(due, client.currency)}? Sale por ${channels}.`)) return
+  busyId.value = client.id
+  notice.value = ''
+  try {
+    const { data } = await api.post(`/billing/clients/${client.id}/remind`)
+    const parts = [data.whatsapp ? 'WhatsApp enviado' : 'WhatsApp NO se pudo enviar']
+    if (data.email !== null) parts.push(data.email ? 'correo enviado' : 'correo NO se pudo enviar')
+    notice.value = `${client.name}: ${parts.join(' · ')}`
+    await loadClients()
+  } catch (err) {
+    notice.value = 'No se pudo enviar el recordatorio.'
+  } finally {
+    busyId.value = null
+  }
+}
+
+async function markPaid(client) {
+  if (!confirm(`¿Marcar como pagado todo lo de "${client.name}" (${formatAmount(client.amountDue, client.currency)})?`)) return
+  busyId.value = client.id
+  notice.value = ''
+  try {
+    await api.post(`/billing/clients/${client.id}/paid`)
+    await loadClients()
+  } catch (err) {
+    notice.value = 'No se pudo marcar como pagado.'
+  } finally {
+    busyId.value = null
+  }
+}
+
 const formTitle = computed(() => (editingId.value ? 'Editar cliente' : 'Nuevo cliente de cobro'))
 
 onMounted(loadClients)
@@ -146,9 +187,11 @@ onMounted(loadClients)
     </div>
 
     <p class="mt-2 text-sm text-mp-muted/70">
-      Cada día de cobro configurado, se le manda al cliente el link de pago por WhatsApp automáticamente. Si pasan los
-      días configurados sin marcarlo como pagado, te preguntamos a ti por WhatsApp si ya llegó el pago.
+      Cada día de cobro, a las 9:00 a. m., el cliente recibe por WhatsApp y correo cuánto debe, la fecha y el link de pago.
+      Si pasan los días configurados sin marcarlo como pagado, te llega una notificación.
     </p>
+    <p v-if="totals.length" class="mt-4 text-sm text-amber-400">Pendiente por cobrar: {{ totals.join(' + ') }}</p>
+    <p v-if="notice" class="mt-4 text-sm text-mp-fg">{{ notice }}</p>
 
     <p v-if="loading" class="mt-10 text-mp-muted">Cargando...</p>
     <p v-else-if="error" class="mt-10 text-red-400">{{ error }}</p>
@@ -161,10 +204,9 @@ onMounted(loadClients)
         <thead>
           <tr class="border-b border-mp-border/10 text-xs tracking-widest text-mp-muted/60">
             <th class="px-5 py-3 font-normal">CLIENTE</th>
-            <th class="px-5 py-3 font-normal">MONTO</th>
-            <th class="px-5 py-3 font-normal">DÍAS DE COBRO</th>
-            <th class="px-5 py-3 font-normal">ESTADO CICLO ACTUAL</th>
-            <th class="px-5 py-3 font-normal">DÉBITO AUTOMÁTICO</th>
+            <th class="px-5 py-3 font-normal">VALOR</th>
+            <th class="px-5 py-3 font-normal">PRÓXIMO COBRO</th>
+            <th class="px-5 py-3 font-normal">DEBE</th>
             <th class="px-5 py-3 font-normal"></th>
           </tr>
         </thead>
@@ -173,30 +215,43 @@ onMounted(loadClients)
             <td class="px-5 py-3">
               <span class="text-mp-fg">{{ client.name }}</span>
               <span class="block text-xs text-mp-muted/60">{{ client.whatsappNumber }}</span>
+              <span class="block text-xs" :class="client.payerEmail ? 'text-mp-muted/60' : 'text-amber-400'">
+                {{ client.payerEmail || 'Sin correo' }}
+              </span>
               <span v-if="!client.active" class="text-xs text-amber-400">Inactivo</span>
             </td>
-            <td class="px-5 py-3 text-mp-muted">{{ formatAmount(client.amount, client.currency) }}</td>
-            <td class="px-5 py-3 text-mp-muted">{{ (client.billingDaysOfMonth || []).join(', ') }}</td>
-            <td class="px-5 py-3 text-mp-muted">
-              <span v-if="!client.lastReminderSentDate" class="text-xs">Sin recordatorio enviado aún</span>
-              <span v-else-if="client.paidThisCycle" class="text-xs text-green-400">✓ Pagado</span>
-              <span v-else class="text-xs text-amber-400">
-                Pendiente (recordatorio: {{ client.lastReminderSentDate }})
-              </span>
+            <td class="px-5 py-3 text-mp-muted whitespace-nowrap">
+              {{ formatAmount(client.amount, client.currency) }} {{ client.currency }}
+              <span class="block text-xs text-mp-muted/60">día {{ (client.billingDaysOfMonth || []).join(' y ') }}</span>
             </td>
-            <td class="px-5 py-3">
-              <span v-if="client.wompiPaymentSourceId" class="text-xs text-green-400">✓ Autorizado</span>
+            <td class="px-5 py-3 text-mp-muted whitespace-nowrap">{{ client.active ? formatDate(client.nextDueDate) : '—' }}</td>
+            <td class="px-5 py-3 whitespace-nowrap">
+              <template v-if="client.amountDue > 0">
+                <span class="text-amber-400">{{ formatAmount(client.amountDue, client.currency) }} {{ client.currency }}</span>
+                <span class="block text-xs text-mp-muted/60">
+                  {{ client.pendingCycles === 1 ? '1 pago' : `${client.pendingCycles} pagos` }} · desde el {{ formatDate(client.lastReminderSentDate) }}
+                </span>
+              </template>
+              <span v-else class="text-xs text-green-400">Al día</span>
+            </td>
+            <td class="px-5 py-3 whitespace-nowrap">
+              <div class="flex flex-col items-end gap-1.5">
               <button
-                v-else-if="client.currency === 'COP'"
-                @click="copyAuthorizeLink(client)"
-                class="text-xs text-mp-primary-hover hover:underline"
+                @click="sendReminder(client)"
+                :disabled="busyId === client.id"
+                class="text-mp-primary-hover hover:underline disabled:opacity-50"
               >
-                {{ copiedId === client.id ? '¡Copiado!' : 'Copiar link para autorizar' }}
+                Enviar recordatorio
               </button>
-              <span v-else class="text-xs text-mp-muted/50">No disponible (USD)</span>
-            </td>
-            <td class="px-5 py-3 text-right whitespace-nowrap">
-              <button @click="openEditForm(client)" class="mr-4 text-mp-primary-hover hover:underline">Editar</button>
+              <button
+                v-if="client.amountDue > 0"
+                @click="markPaid(client)"
+                :disabled="busyId === client.id"
+                class="text-green-400 hover:underline disabled:opacity-50"
+              >
+                Marcar pagado
+              </button>
+              <button @click="openEditForm(client)" class="text-mp-primary-hover hover:underline">Editar</button>
               <button
                 @click="handleDelete(client)"
                 :disabled="deletingId === client.id"
@@ -204,6 +259,7 @@ onMounted(loadClients)
               >
                 {{ deletingId === client.id ? 'Eliminando...' : 'Eliminar' }}
               </button>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -232,6 +288,16 @@ onMounted(loadClients)
               v-model="form.whatsappNumber"
               required
               placeholder="573001234567"
+              class="w-full rounded-lg border border-mp-border/15 bg-mp-bg px-3 py-2 text-sm text-mp-fg focus:border-mp-primary focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label class="mb-1 block text-xs tracking-widest text-mp-muted">CORREO DEL CLIENTE</label>
+            <input
+              v-model="form.payerEmail"
+              type="email"
+              placeholder="cliente@correo.com"
               class="w-full rounded-lg border border-mp-border/15 bg-mp-bg px-3 py-2 text-sm text-mp-fg focus:border-mp-primary focus:outline-none"
             />
           </div>
@@ -295,7 +361,7 @@ onMounted(loadClients)
 
           <div>
             <label class="mb-1 block text-xs tracking-widest text-mp-muted">
-              PREGUNTARTE SI YA PAGÓ, A LOS CUÁNTOS DÍAS DE VENCIDO
+              AVISARTE SI NO HA PAGADO, A LOS CUÁNTOS DÍAS
             </label>
             <input
               v-model.number="form.checkInDaysAfterDue"
