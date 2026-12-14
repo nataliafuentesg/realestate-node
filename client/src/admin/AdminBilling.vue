@@ -17,6 +17,7 @@ const emptyForm = () => ({
   amount: null,
   currency: 'COP',
   paymentLink: '',
+  paymentInfo: '',
   payerEmail: '',
   concept: '',
   billingDaysOfMonth: '',
@@ -63,6 +64,7 @@ function openEditForm(client) {
     amount: client.amount,
     currency: client.currency,
     paymentLink: client.paymentLink,
+    paymentInfo: client.paymentInfo || '',
     payerEmail: client.payerEmail || '',
     concept: client.concept,
     billingDaysOfMonth: (client.billingDaysOfMonth || []).join(', '),
@@ -89,6 +91,12 @@ async function submitForm() {
 
     if (days.length === 0) {
       saveError.value = 'Ingresa al menos un día de cobro válido (1-31).'
+      saving.value = false
+      return
+    }
+
+    if (!form.value.paymentLink.trim() && !form.value.paymentInfo.trim()) {
+      saveError.value = 'Escribe la cuenta o llave, el link de pago, o ambos.'
       saving.value = false
       return
     }
@@ -187,7 +195,7 @@ onMounted(loadClients)
     </div>
 
     <p class="mt-2 text-sm text-mp-muted/70">
-      Cada día de cobro, a las 9:00 a. m., el cliente recibe por WhatsApp y correo cuánto debe, la fecha y el link de pago.
+      Cada día de cobro, a las 9:00 a. m., el cliente recibe por WhatsApp y correo cuánto debe, la fecha y cómo pagar.
       Si pasan los días configurados sin marcarlo como pagado, te llega una notificación.
     </p>
     <p v-if="totals.length" class="mt-4 text-sm text-amber-400">Pendiente por cobrar: {{ totals.join(' + ') }}</p>
@@ -338,10 +346,19 @@ onMounted(loadClients)
           </div>
 
           <div>
-            <label class="mb-1 block text-xs tracking-widest text-mp-muted">LINK DE PAGO (Bold, etc.)</label>
+            <label class="mb-1 block text-xs tracking-widest text-mp-muted">CUENTA O LLAVE (así la verá el cliente)</label>
+            <input
+              v-model="form.paymentInfo"
+              maxlength="200"
+              placeholder="Ej. Llave 3001234567 a nombre de ..."
+              class="w-full rounded-lg border border-mp-border/15 bg-mp-bg px-3 py-2 text-sm text-mp-fg focus:border-mp-primary focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label class="mb-1 block text-xs tracking-widest text-mp-muted">LINK DE PAGO (opcional si hay cuenta o llave)</label>
             <input
               v-model="form.paymentLink"
-              required
               placeholder="https://checkout.bold.co/..."
               class="w-full rounded-lg border border-mp-border/15 bg-mp-bg px-3 py-2 text-sm text-mp-fg focus:border-mp-primary focus:outline-none"
             />
