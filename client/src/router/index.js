@@ -17,11 +17,6 @@ const router = createRouter({
     },
     { path: '/agendar', name: 'booking', component: () => import('../views/Booking.vue') },
     { path: '/cita/:token', name: 'appointment', component: () => import('../views/Appointment.vue') },
-    {
-      path: '/autorizar-pago/:id',
-      name: 'autorizar-pago',
-      component: () => import('../views/AutorizarPago.vue'),
-    },
     { path: '/admin', name: 'admin-login', component: () => import('../admin/AdminLogin.vue') },
     {
       path: '/admin',
