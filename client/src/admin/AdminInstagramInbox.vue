@@ -26,6 +26,13 @@ function isUnread(c) {
   return c.lastDirection === 'INBOUND'
 }
 
+const accountFilter = ref('')
+const accountOf = (c) => c.accountName ?? 'Marcapro'
+const accounts = computed(() => [...new Set(conversations.value.map(accountOf))].sort())
+const visibleConversations = computed(() =>
+  conversations.value.filter((c) => !accountFilter.value || accountOf(c) === accountFilter.value),
+)
+
 const selectedConversation = computed(() => conversations.value.find((c) => c.senderId === selectedSenderId.value))
 
 async function loadConversations() {
@@ -86,10 +93,11 @@ async function sendReply() {
   try {
     await api.post(`/instagram/conversations/${selectedSenderId.value}/reply`, { body: replyText.value })
     replyText.value = ''
+    error.value = ''
     await selectConversation(selectedSenderId.value)
     await loadConversations()
   } catch (err) {
-    error.value = 'No se pudo enviar el mensaje.'
+    error.value = err?.response?.data?.message || 'No se pudo enviar el mensaje.'
   } finally {
     sending.value = false
   }
@@ -118,6 +126,15 @@ onBeforeUnmount(() => {
   <div class="flex h-[calc(100vh-6.5rem)] flex-col font-[family-name:var(--font-mp-body)] lg:h-[calc(100vh-6rem)]">
     <ConnectedAccountBadge platform="instagram" />
     <h1 class="font-[family-name:var(--font-mp-heading)] text-2xl font-medium text-mp-fg">📸 Instagram DMs</h1>
+    <select
+      v-if="accounts.length > 1"
+      v-model="accountFilter"
+      aria-label="Cuenta de Instagram"
+      class="mt-3 self-start rounded-lg border border-mp-border/15 bg-mp-bg px-3 py-2 text-sm text-mp-fg focus:border-mp-primary focus:outline-none"
+    >
+      <option value="">Todas las cuentas</option>
+      <option v-for="a in accounts" :key="a" :value="a">{{ a }}</option>
+    </select>
     <p v-if="error" class="mt-2 text-sm text-red-400">{{ error }}</p>
 
     <div class="mt-4 flex min-h-0 flex-1 gap-6 lg:mt-6">
@@ -127,11 +144,11 @@ onBeforeUnmount(() => {
         :class="selectedSenderId ? 'hidden' : 'block'"
       >
         <p v-if="loadingConversations" class="p-5 text-sm text-mp-muted">Cargando...</p>
-        <p v-else-if="conversations.length === 0" class="p-5 text-sm text-mp-muted">
+        <p v-else-if="visibleConversations.length === 0" class="p-5 text-sm text-mp-muted">
           Todavía no hay conversaciones.
         </p>
         <button
-          v-for="c in conversations"
+          v-for="c in visibleConversations"
           :key="c.senderId"
           @click="selectConversation(c.senderId)"
           class="flex w-full items-start gap-2 border-b border-mp-border/5 px-4 py-3 text-left transition-colors last:border-0 hover:bg-white/5"
@@ -148,7 +165,7 @@ onBeforeUnmount(() => {
             <p class="mt-1 truncate text-xs" :class="isUnread(c) ? 'text-mp-fg/80' : 'text-mp-muted'">
               {{ c.lastDirection === 'OUTBOUND' ? 'Tú: ' : '' }}{{ c.lastMessage }}
             </p>
-            <p class="mt-1 text-[10px] text-mp-muted/50">{{ formatTime(c.lastMessageAt) }}</p>
+            <p class="mt-1 text-[10px] text-mp-muted/50"><template v-if="accounts.length > 1">{{ accountOf(c) }} · </template>{{ formatTime(c.lastMessageAt) }}</p>
           </span>
         </button>
       </div>
@@ -166,7 +183,7 @@ onBeforeUnmount(() => {
             >
               <ArrowLeft :size="18" :stroke-width="1.75" />
             </button>
-            <p class="min-w-0 flex-1 text-sm font-medium text-mp-fg">Usuario {{ selectedSenderId.slice(-6) }}</p>
+            <p class="min-w-0 flex-1 text-sm font-medium text-mp-fg">Usuario {{ selectedSenderId.slice(-6) }}<span v-if="selectedConversation && accounts.length > 1" class="ml-2 text-xs font-normal text-mp-muted">{{ accountOf(selectedConversation) }}</span></p>
             <button
               type="button"
               @click="toggleTakeover"

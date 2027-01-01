@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import api from '../api/axios'
+import { marcaproVet } from './marcaproVet'
 
 const accounts = ref([])
 const loading = ref(true)
@@ -11,16 +12,18 @@ const savedId = ref(null)
 const showForm = ref(false)
 const editingId = ref(null)
 const form = ref(emptyForm())
+const formError = ref('')
 
 function emptyForm() {
   return {
     businessName: '',
-    igUserId: '',
     accessToken: '',
     keywordsCsv: '',
     commentReplyMessage: '',
     dmMessage: '',
     active: true,
+    answerMessages: false,
+    aiInstructions: '',
   }
 }
 
@@ -47,24 +50,34 @@ function openEdit(account) {
   editingId.value = account.id
   form.value = {
     businessName: account.businessName,
-    igUserId: account.igUserId,
     accessToken: '',
     keywordsCsv: account.keywordsCsv,
     commentReplyMessage: account.commentReplyMessage,
     dmMessage: account.dmMessage ?? '',
     active: account.active,
+    answerMessages: account.answerMessages ?? false,
+    aiInstructions: account.aiInstructions ?? '',
   }
   showForm.value = true
 }
 
+function formatDate(value) {
+  return new Date(value).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
+function fillMarcaproVet() {
+  form.value = { ...form.value, ...marcaproVet }
+}
+
 function closeForm() {
+  formError.value = ''
   showForm.value = false
   editingId.value = null
 }
 
 async function save() {
   savingId.value = editingId.value ?? 'new'
-  error.value = ''
+  formError.value = ''
   try {
     const payload = { ...form.value, dmMessage: form.value.dmMessage || null }
     if (editingId.value) {
@@ -75,7 +88,7 @@ async function save() {
     await load()
     closeForm()
   } catch (err) {
-    error.value = err?.response?.data?.message || 'No se pudo guardar. Revisa los campos obligatorios.'
+    formError.value = err?.response?.data?.message || 'No se pudo guardar. Revisa los campos obligatorios.'
   } finally {
     savingId.value = null
   }
@@ -86,12 +99,13 @@ async function toggleActive(account) {
   try {
     await api.put(`/instagram-accounts/${account.id}`, {
       businessName: account.businessName,
-      igUserId: account.igUserId,
       accessToken: '',
       keywordsCsv: account.keywordsCsv,
       commentReplyMessage: account.commentReplyMessage,
       dmMessage: account.dmMessage,
       active: !account.active,
+      answerMessages: account.answerMessages,
+      aiInstructions: account.aiInstructions,
     })
     await load()
   } catch (err) {
@@ -126,7 +140,7 @@ onMounted(load)
         </h1>
         <p class="mt-1 max-w-xl text-sm text-mp-muted">
           Cuentas de Instagram de otros negocios de la agencia. Cuando alguien comenta una palabra
-          clave, se responde el comentario (y opcionalmente un DM) de forma automática.
+          clave, se responde el comentario (y opcionalmente un DM) de forma automática. La IA también puede contestar los mensajes privados.
         </p>
       </div>
       <button
@@ -160,7 +174,13 @@ onMounted(load)
                 SIN TOKEN
               </span>
             </div>
-            <p class="mt-1 text-xs text-mp-muted">ID de Instagram: {{ account.igUserId }}</p>
+            <p class="mt-1 text-xs text-mp-muted"><template v-if="account.username">@{{ account.username }}</template
+              ><template v-else>ID de Instagram: {{ account.igUserId }}</template>
+              <template v-if="account.tokenExpiresAt"> · Token hasta el {{ formatDate(account.tokenExpiresAt) }}, se renueva solo</template>
+            </p>
+            <p class="mt-1 text-xs text-mp-muted">
+              {{ account.answerMessages ? 'La IA contesta los mensajes privados' : 'No contesta mensajes privados' }}
+            </p>
             <p class="mt-2 text-sm text-mp-fg">
               <span class="text-mp-muted">Palabras clave: </span>{{ account.keywordsCsv }}
             </p>
@@ -197,10 +217,13 @@ onMounted(load)
 
     <!-- Modal simple de crear/editar -->
     <div v-if="showForm" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div class="w-full max-w-lg rounded-xl border border-mp-border/15 bg-mp-surface p-5">
+      <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-mp-border/15 bg-mp-surface p-5">
         <h2 class="font-[family-name:var(--font-mp-heading)] text-lg font-medium text-mp-fg">
           {{ editingId ? 'Editar cuenta' : 'Nueva cuenta' }}
         </h2>
+        <button type="button" @click="fillMarcaproVet" class="mt-1 text-xs text-mp-muted underline hover:text-mp-fg">
+          Llenar con los textos de Marcapro Vet
+        </button>
 
         <div class="mt-4 space-y-3">
           <div>
@@ -213,15 +236,6 @@ onMounted(load)
             />
           </div>
           <div>
-            <label class="mb-1 block text-xs text-mp-muted">ID de la cuenta de Instagram</label>
-            <input
-              v-model="form.igUserId"
-              type="text"
-              placeholder="Ej: 17841400000000000"
-              class="w-full rounded-lg border border-mp-border/15 bg-mp-bg px-3 py-2 text-sm text-mp-fg focus:border-mp-primary focus:outline-none"
-            />
-          </div>
-          <div>
             <label class="mb-1 block text-xs text-mp-muted">
               Token de acceso {{ editingId ? '(déjalo vacío para no cambiarlo)' : '' }}
             </label>
@@ -229,8 +243,10 @@ onMounted(load)
               v-model="form.accessToken"
               type="password"
               placeholder="IGAA..."
+              autocomplete="off"
               class="w-full rounded-lg border border-mp-border/15 bg-mp-bg px-3 py-2 text-sm text-mp-fg focus:border-mp-primary focus:outline-none"
             />
+            <p class="mt-1 text-[11px] text-mp-muted">Con el token se reconoce la cuenta y se activan sus avisos.</p>
           </div>
           <div>
             <label class="mb-1 block text-xs text-mp-muted">Palabras clave (separadas por coma)</label>
@@ -259,11 +275,26 @@ onMounted(load)
             ></textarea>
           </div>
           <label class="flex items-center gap-2 text-sm text-mp-fg">
+            <input type="checkbox" v-model="form.answerMessages" class="accent-mp-primary" />
+            La IA contesta los mensajes privados
+          </label>
+          <div v-if="form.answerMessages">
+            <label for="ai-instructions" class="mb-1 block text-xs text-mp-muted">Lo que la IA puede contar del negocio</label>
+            <textarea
+              id="ai-instructions"
+              v-model="form.aiInstructions"
+              rows="10"
+              placeholder="Qué hace el negocio, precios, horarios, enlaces y preguntas frecuentes. Lo que no esté aquí, la IA se lo pasa a una persona."
+              class="w-full rounded-lg border border-mp-border/15 bg-mp-bg px-3 py-2 text-sm text-mp-fg focus:border-mp-primary focus:outline-none"
+            ></textarea>
+          </div>
+          <label class="flex items-center gap-2 text-sm text-mp-fg">
             <input type="checkbox" v-model="form.active" class="accent-mp-primary" />
             Activa
           </label>
         </div>
 
+        <p v-if="formError" role="alert" class="mt-4 text-sm text-red-400">{{ formError }}</p>
         <div class="mt-5 flex items-center gap-3">
           <button
             @click="save"
